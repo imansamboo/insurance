@@ -1,0 +1,79 @@
+from functools import wraps
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi import HTTPException
+
+import os
+from fastapi.openapi.utils import get_openapi
+import yaml
+from crud import main_get_insurance_data
+
+from logger import Logger
+
+custom_logger = Logger().getLogger()
+
+app = FastAPI()
+app.openapi_schema = None
+app.add_middleware(CORSMiddleware,
+    allow_origins=['*'],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+@app.get("/insurance/{national_id}/secret/{secret}")
+async def get_insurance_data(request:Request, national_id:str, secret:str):
+    try:
+        result = await main_get_insurance_data(national_id=national_id, secret=secret)
+        return result
+    
+    except HTTPException as e:
+        raise HTTPException(status_code=e.status_code, detail=e.detail) 
+    except Exception as e:
+        custom_logger.exception(e)
+        raise HTTPException(status_code=500, detail="Internal Error")
+
+def custom_openapi():
+    if app.openapi_schema:
+        return app.openapi_schema
+    openapi_schema = get_openapi(
+        title="Custom OpenAPI",
+        version="1.0.0",
+        routes=app.routes
+    )
+
+    with open('swagger.yaml', 'r') as file:
+        swagger = yaml.safe_load(file)
+
+    try:
+        # in case of a empty swagger file
+        for path, info in swagger.items():
+            openapi_schema["paths"][path] = info
+    except Exception as error:
+        pass
+
+    # Add Bearer token authentication to the Swagger security definitions
+    if not "components" in openapi_schema:
+        openapi_schema["components"] = {}
+    openapi_schema["components"]["securitySchemes"] = {
+        "bearerAuth": {
+            "type": "http",
+            "scheme": "bearer",
+            "bearerFormat": "JWT",
+        }
+    }
+    openapi_schema["servers"] = [
+        {"url": os.environ.get("URL", "http://192.168.13.210:8003")},  # Replace with your desired host and port
+        {"url": os.environ.get("LOCAL_URL", "http://127.0.0.1:8003")}
+    ]
+
+    # Add the security requirement to each endpoint
+    for path, path_info in openapi_schema["paths"].items():
+        for _, method_info in path_info.items():
+            method_info.setdefault("security", []).append({"bearerAuth": []})
+
+    app.openapi_schema = openapi_schema
+    return app.openapi_schema
+
+
+app.openapi = custom_openapi
