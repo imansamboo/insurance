@@ -24,6 +24,11 @@ async def main_get_insurance_data(national_id:str,secret:str):
     url = f"https://eservices.tamin.ir/api/announcement/share/{national_id}/{secret}/pdf"
     resp = requests.get(url, headers=headers, cookies=cookies)
     data = resp.json()
+    total_days = 0
+    salary_per_date = {}
+    working_day_map = {}
+    last_salary = 0
+    last_salary_date = ""
     if int( data.get("total", 0)) == 0:
        raise HTTPException(status.HTTP_404_NOT_FOUND, "no document found")
     pdf_b64 = data.get("list")[0].get("pdf")
@@ -42,7 +47,8 @@ async def main_get_insurance_data(national_id:str,secret:str):
         tables = camelot.read_pdf(pdf_path, pages=str(last_page), flavor="lattice")
         df = tables[0].df
         date_ym = []
-        working_day_map = {}
+        
+        
         for _, row in df.iterrows():
             year = row[13]   # column 13 = year
             if year == 'ﻝﺎﺳ':
@@ -55,6 +61,7 @@ async def main_get_insurance_data(national_id:str,secret:str):
                     days = 0
                 month_num = list(month_map.keys()).index(col_index) + 1
                 if days != 0:
+                    total_days += int(days)
                     tm_date_ym.append(f"{year}-{month_num:02d}")
                 working_day_map[f"{year}-{month_num:02d}"] = days
             tm_date_ym = tm_date_ym[::-1]
@@ -72,17 +79,26 @@ async def main_get_insurance_data(national_id:str,secret:str):
                     value = int(n.replace(",", ""))
                     if value != 0:
                         salaries.append(value)
+                        last_salary = value
         for i, s in enumerate(salaries, 1):
             pass
-        salary_per_date = {}
+        
         i = 0
         logger.info(date_ym)
         logger.info(len(date_ym))
         for salary in salaries:
             salary_per_date[date_ym[i]] = salary
             i+=1
+            if i == len(salaries):
+                last_salary_date = date_ym[i]
     except Exception as e:
         logger.info(e)
         raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, "some thing bad happened")
     logger.info(salary_per_date)
-    return {"salary" :salary_per_date, "working_day": working_day_map}
+    return {
+        "salary" :salary_per_date, 
+        "working_day": working_day_map, 
+        "total_working_days": total_days, 
+        "last_salary": last_salary,
+        "last_salary_date": last_salary_date
+    }
