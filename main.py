@@ -9,6 +9,8 @@ import yaml
 from crud import main_get_insurance_data
 
 from logger import Logger
+from fastapi import Security
+from fastapi.security.api_key import APIKeyHeader
 
 custom_logger = Logger().getLogger()
 
@@ -21,8 +23,19 @@ app.add_middleware(CORSMiddleware,
     allow_headers=["*"],
 )
 
+API_KEY = os.environ.get("API_KEY","")
+
+api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
+
+async def verify_api_key(api_key: str = Security(api_key_header)):
+    if not api_key or api_key != API_KEY:
+        raise HTTPException(
+            status_code=403,
+            detail="Invalid or missing API Key",
+        )
+    
 @app.get("/insurance/{national_id}/secret/{secret}")
-async def get_insurance_data(request:Request, national_id:str, secret:str):
+async def get_insurance_data(request:Request, national_id:str, secret:str, api_key: str = Security(verify_api_key) ):
     try:
         result = await main_get_insurance_data(national_id=national_id, secret=secret)
         return result
@@ -60,6 +73,11 @@ def custom_openapi():
             "type": "http",
             "scheme": "bearer",
             "bearerFormat": "JWT",
+        },
+        "apiKeyAuth": {
+            "type": "apiKey",
+            "in": "header",
+            "name": "X-API-Key",
         }
     }
     openapi_schema["servers"] = [
@@ -70,7 +88,10 @@ def custom_openapi():
     # Add the security requirement to each endpoint
     for path, path_info in openapi_schema["paths"].items():
         for _, method_info in path_info.items():
-            method_info.setdefault("security", []).append({"bearerAuth": []})
+            method_info.setdefault("security", []).extend([
+                {"bearerAuth": []},
+                {"apiKeyAuth": []}
+            ])
 
     app.openapi_schema = openapi_schema
     return app.openapi_schema

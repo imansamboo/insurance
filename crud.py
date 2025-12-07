@@ -29,6 +29,7 @@ async def main_get_insurance_data(national_id:str,secret:str):
     working_day_map = {}
     last_salary = 0
     last_salary_date = ""
+    last_year = 0
     if int( data.get("total", 0)) == 0:
        raise HTTPException(status.HTTP_404_NOT_FOUND, "no document found")
     pdf_b64 = data.get("list")[0].get("pdf")
@@ -54,6 +55,7 @@ async def main_get_insurance_data(national_id:str,secret:str):
             if year == 'ﻝﺎﺳ':
                 continue
             tm_date_ym = []
+            last_year = str(year)
             for col_index, month_name in month_map.items():
                 try:
                     days = int(row[col_index])
@@ -79,20 +81,28 @@ async def main_get_insurance_data(national_id:str,secret:str):
                     value = int(n.replace(",", ""))
                     if value != 0:
                         salaries.append(value)
-                        last_salary = value
         for i, s in enumerate(salaries, 1):
             pass
         
         i = 0
         logger.info(date_ym)
         logger.info(len(date_ym))
+        stop_finding_year = False
         for salary in salaries:
             salary_per_date[date_ym[i]] = salary
-            i+=1
-            if i == len(salaries):
+            print(i)
+            print(len(date_ym))
+            if date_ym[i].startswith(last_year) and not stop_finding_year:
+                stop_finding_year = True
                 last_salary_date = date_ym[i]
+                print(100*"*")
+                print(last_salary_date)
+                last_salary = salary
+                #0073076724
+                #2919446755590
+            i+=1
     except Exception as e:
-        logger.info(e)
+        logger.exception(e)
         raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, "some thing bad happened")
     logger.info(salary_per_date)
     return {
