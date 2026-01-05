@@ -1,4 +1,4 @@
-pdf_path = "document-1.pdf"
+import uuid
 
 headers = {
     "accept": "application/json, text/plain, */*",

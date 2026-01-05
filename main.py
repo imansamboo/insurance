@@ -9,6 +9,10 @@ import yaml
 from crud import main_get_insurance_data
 
 from logger import Logger
+from fastapi import Security
+from fastapi.security.api_key import APIKeyHeader
+from models import InsuranceResponse, ActiveInsuranceResponse
+
 
 custom_logger = Logger().getLogger()
 
@@ -21,10 +25,107 @@ app.add_middleware(CORSMiddleware,
     allow_headers=["*"],
 )
 
-@app.get("/insurance/{national_id}/secret/{secret}")
-async def get_insurance_data(request:Request, national_id:str, secret:str):
+API_KEY = os.environ.get("API_KEY","")
+
+api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
+
+async def verify_api_key(api_key: str = Security(api_key_header)):
+    if not api_key or api_key != API_KEY:
+        raise HTTPException(
+            status_code=403,
+            detail="Invalid or missing API Key",
+        )
+    
+@app.get(
+    "/insurance/active/{national_id}/secret/{secret}",
+    response_model=ActiveInsuranceResponse,
+    summary="Get active insurance data",
+    tags=["Insurance"],
+    responses={
+        403: {
+            "description": "Invalid or missing API Key",
+            "content": {
+                "application/json": {
+                    "example": {
+                        "detail": "Invalid or missing API Key"
+                    }
+                }
+            },
+        },
+        404: {
+            "description": "No document found",
+            "content": {
+                "application/json": {
+                    "example": {
+                        "detail": "no document found"
+                    }
+                }
+            },
+        },
+        500: {
+            "description": "Internal server error",
+            "content": {
+                "application/json": {
+                    "example": {
+                        "detail": "Internal Error"
+                    }
+                }
+            },
+        },
+    },
+)
+async def get_insurance_data(request:Request, national_id:str, secret:str, api_key: str = Security(verify_api_key) ):
     try:
-        result = await main_get_insurance_data(national_id=national_id, secret=secret)
+        result = await main_get_insurance_data(national_id=national_id, secret=secret, status=True)
+        return result
+    
+    except HTTPException as e:
+        raise HTTPException(status_code=e.status_code, detail=e.detail) 
+    except Exception as e:
+        custom_logger.exception(e)
+        raise HTTPException(status_code=500, detail="Internal Error")
+    
+@app.get(
+    "/insurance/retired/{national_id}/secret/{secret}",
+    response_model=InsuranceResponse,
+    summary="Get retired insurance data",
+    tags=["Insurance"],
+    responses={
+        403: {
+            "description": "Invalid or missing API Key",
+            "content": {
+                "application/json": {
+                    "example": {
+                        "detail": "Invalid or missing API Key"
+                    }
+                }
+            },
+        },
+        404: {
+            "description": "No document found",
+            "content": {
+                "application/json": {
+                    "example": {
+                        "detail": "no document found"
+                    }
+                }
+            },
+        },
+        500: {
+            "description": "Internal server error",
+            "content": {
+                "application/json": {
+                    "example": {
+                        "detail": "Internal Error"
+                    }
+                }
+            },
+        },
+    },
+)
+async def get_insurance_data(request:Request, national_id:str, secret:str, api_key: str = Security(verify_api_key) ):
+    try:
+        result = await main_get_insurance_data(national_id=national_id, secret=secret, status=False)
         return result
     
     except HTTPException as e:
@@ -56,10 +157,10 @@ def custom_openapi():
     if not "components" in openapi_schema:
         openapi_schema["components"] = {}
     openapi_schema["components"]["securitySchemes"] = {
-        "bearerAuth": {
-            "type": "http",
-            "scheme": "bearer",
-            "bearerFormat": "JWT",
+        "apiKeyAuth": {
+            "type": "apiKey",
+            "in": "header",
+            "name": "X-API-Key",
         }
     }
     openapi_schema["servers"] = [
@@ -70,7 +171,10 @@ def custom_openapi():
     # Add the security requirement to each endpoint
     for path, path_info in openapi_schema["paths"].items():
         for _, method_info in path_info.items():
-            method_info.setdefault("security", []).append({"bearerAuth": []})
+            method_info.setdefault("security", []).extend([
+                {"bearerAuth": []},
+                {"apiKeyAuth": []}
+            ])
 
     app.openapi_schema = openapi_schema
     return app.openapi_schema
