@@ -1,0 +1,12 @@
+services:
+  insurance:
+    image: repository-docker-host.omidtech.co.ir/omidtech/financeandcredit/insurance:v1.1.0
+    build:
+      context: .
+    env_file: .env.default
+    volumes:
+      - insurance-data:/api/data
+    ports:
+      - 8003:80
+volumes:
+  insurance-data:

@@ -19,7 +19,6 @@ month_map = {
     1: "esfand",
 }
 
-# پیدا کردن شماره صفحه آخر
 with open("document-1.pdf", "rb") as f:
     reader = PyPDF2.PdfReader(f)
     last_page = len(reader.pages)

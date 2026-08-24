@@ -23,24 +23,21 @@ class CustomLoggingHandler(SysLogHandler):
 class Logger(object, metaclass=SingletonType):
     def __init__(self) -> logging.Logger:
         self.logger = logging.getLogger("syslog")
-        self.logger.propagate = False  # Prevent duplication if root logger is configured
+        self.logger.propagate = False
 
         self.setLevel(os.environ.get("LOGLEVEL", "DEBUG"))
 
-        # Add Syslog handler
         syslog_handler = CustomLoggingHandler(
             facility=SysLogHandler.LOG_DAEMON,
             address=(os.environ.get('SYSLOG_HOST', "127.0.0.1"), int(os.environ.get('SYSLOG_PORT', 514)))
         )
         self.logger.addHandler(syslog_handler)
 
-        # Add stdout handler
         stdout_handler = logging.StreamHandler(sys.stdout)
         stdout_handler.setLevel(logging.DEBUG)
         stdout_handler.setFormatter(logging.Formatter('%(levelname)s %(asctime)s %(message)s'))
         self.logger.addHandler(stdout_handler)
 
-        # Add stderr handler (only for errors and above)
         stderr_handler = logging.StreamHandler(sys.stderr)
         stderr_handler.setLevel(logging.ERROR)
         stderr_handler.setFormatter(logging.Formatter('%(levelname)s %(asctime)s [STDERR] %(message)s'))

@@ -12,10 +12,13 @@ import re
 import requests
 import base64
 from logger import Logger
+from typing import Tuple
 import os
+from defs import fetch_pdf_response_map
 
 
 logger = Logger().getLogger()
+
 
 
 
@@ -64,7 +67,52 @@ def save_pdf(pdf_bytes: bytes, pdf_path: str):
     logger.info(f"Saved PDF → {pdf_path}")
 
 
-def fetch_insurance_pdf(national_id: str, secret: str, headers, cookies) -> bytes:
+def fetch_insurance_pdf(national_id: str, secret: str, headers, cookies) -> Tuple[bytes, int] :
+    empty_bytes = base64.b64decode("")
+    API_GW_URL = os.environ.get("API_GW_URL", "http://192.168.144.162/TaminIR/Api/Announcement/Share")
+
+    url = f"{API_GW_URL}/{national_id}/{secret}"
+
+    headers = {
+        "APIkey": os.environ.get("API_GW_API_KEY", "RUClHn1reV6aT5xmWbtqMg9L2K8iSFouYIfp")
+    }
+
+    cookies = {
+        "cookiesession1": "678B28740DEBFD2BD1DDD95333CB9700"
+    }
+
+    resp = requests.get(
+        url,
+        headers=headers,
+        cookies=cookies
+    )
+
+    if resp.status_code == 401:
+        logger.info("Invalid API key:", resp.json())
+        return empty_bytes, 411
+    elif resp.status_code == 200:
+        data = resp.json()
+
+        if data.get("total", 0) > 0:
+            item = data["list"][0]
+
+            pdf_base64 = item.get("pdf")
+            has_pdf = item.get("hasPDF")
+            if not has_pdf:
+                return pdf_base64, 404
+            logger.info("Has PDF:", has_pdf)
+            logger.info("PDF:", pdf_base64)
+            return base64.b64decode(pdf_base64), 200
+        else:
+            logger.info("no doicument found ")
+            return empty_bytes, 404
+    else:
+        logger.info("Request failed:", resp.status_code, resp.text)
+        return empty_bytes, 500
+
+
+
+
     url = f"https://eservices.tamin.ir/api/announcement/share/{national_id}/{secret}/pdf"
     resp = requests.get(url, headers=headers, cookies=cookies)
     data = resp.json()
@@ -102,15 +150,6 @@ def extract_retired_person_data(pdf_path:str):
         years = int(record_match.group(3))
         months = int(record_match.group(2))
         days = int(record_match.group(1))
-
-
-    print("\n✅ FINAL EXTRACTED VALUES")
-    print("Gross Payment (INT):", gross_amount)
-    print("Insurance Record:")
-    print("Years :", years)
-    print("Months:", months)
-    print("Days  :", days)
-
     return {
         "gross_amount": gross_amount,
         "insurance_record": {
@@ -128,9 +167,15 @@ def extract_working_days(pdf_path: str, month_map: dict):
     with open(pdf_path, "rb") as f:
         reader = PyPDF2.PdfReader(f)
         last_page = len(reader.pages)
+    try:
 
-    tables = camelot.read_pdf(pdf_path, pages=str(last_page), flavor="lattice")
-    df = tables[0].df
+        tables = camelot.read_pdf(pdf_path, pages=str(last_page), flavor="lattice")
+        logger.error(tables)
+        df = tables[0].df
+    except Exception as e:
+        tables = camelot.read_pdf(pdf_path, pages=str(last_page - 1), flavor="lattice")
+        logger.error(tables)
+        df = tables[0].df
 
     for _, row in df.iterrows():
         year = row[13]  # year column
@@ -159,19 +204,34 @@ def extract_working_days(pdf_path: str, month_map: dict):
 
     return total_days, working_day_map, date_ym, last_year
 
-async def main_get_insurance_data(national_id: str, secret: str, status: bool):
-    pdf_path = f"document-{national_id}-{secret}.pdf"
+async def main_get_insurance_data(national_id: str, secret: str, is_retired: bool):
+    pdf_path = f"data/document-{national_id}-{secret}.pdf"
+    error_code = ""
+    error_message = ""
     if not os.path.exists(pdf_path):
-        pdf_bytes = fetch_insurance_pdf(national_id, secret, headers, cookies)
-        save_pdf(pdf_bytes, pdf_path)
+        pdf_bytes, code = fetch_insurance_pdf(national_id, secret, headers, cookies)
+        http_status_code = fetch_pdf_response_map.get(code, {}).get("http_code", status.HTTP_500_INTERNAL_SERVER_ERROR)
+        error_message = fetch_pdf_response_map.get(code, {}).get("error_message", "some thing bad happened")
+        error_code = fetch_pdf_response_map.get(code, {}).get("error_code", "")
+        if code == 200 :
+            save_pdf(pdf_bytes, pdf_path)
+        elif code in (500, 411):
+            raise HTTPException(
+                status_code=http_status_code,
+                detail={
+                    "data": {},
+                    "error_code": error_code,
+                    "error_message": error_message,
+                },
+            )
+        else:
+            return {"data":{}, "error_code": error_code, "error_message": error_message}
     
-    if status == False:
+    if is_retired == True:
         result = extract_retired_person_data(pdf_path)
     else:
         result = extract_active_person_data(pdf_path)
-    # if os.path.exists(pdf_path):
-    #     os.remove(pdf_path)
-    return result
+    return {"data":result, "error_code": error_code, "error_message": error_message}
 
 def extract_active_person_data(pdf_path:str):
     total_days, working_day_map, date_ym, last_year = extract_working_days(
@@ -187,6 +247,8 @@ def extract_active_person_data(pdf_path:str):
     salary_per_date, last_salary, last_salary_date = map_salary_to_dates(
         salaries, date_ym, last_year
     )
+    if last_salary > int(os.environ.get("MAX_SALARY")):
+        last_salary = int(os.environ.get("MAX_SALARY"))
 
     return {
         "salary": salary_per_date,
@@ -197,4 +259,4 @@ def extract_active_person_data(pdf_path:str):
     }
 
 
-#0073076724 #2919446755590 #0520936401 #2910286077184 #0066678811 #2934679010533
+#sample national code0073076724 #2919446755590 #0520936401 #2910286077184 #0066678811 #2934679010533

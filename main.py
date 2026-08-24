@@ -38,7 +38,7 @@ async def verify_api_key(api_key: str = Security(api_key_header)):
     
 @app.get(
     "/insurance/active/{national_id}/secret/{secret}",
-    response_model=ActiveInsuranceResponse,
+    response_model=ActiveInsuranceResponse | dict,
     summary="Get active insurance data",
     tags=["Insurance"],
     responses={
@@ -76,7 +76,9 @@ async def verify_api_key(api_key: str = Security(api_key_header)):
 )
 async def get_insurance_data(request:Request, national_id:str, secret:str, api_key: str = Security(verify_api_key) ):
     try:
-        result = await main_get_insurance_data(national_id=national_id, secret=secret, status=True)
+        result = await main_get_insurance_data(national_id=national_id, secret=secret, is_retired=False)
+        print(100*"result")
+        print(result)
         return result
     
     except HTTPException as e:
@@ -125,7 +127,9 @@ async def get_insurance_data(request:Request, national_id:str, secret:str, api_k
 )
 async def get_insurance_data(request:Request, national_id:str, secret:str, api_key: str = Security(verify_api_key) ):
     try:
-        result = await main_get_insurance_data(national_id=national_id, secret=secret, status=False)
+        result = await main_get_insurance_data(national_id=national_id, secret=secret, is_retired=True)
+        print(100*"result")
+        print(result)
         return result
     
     except HTTPException as e:
@@ -147,13 +151,11 @@ def custom_openapi():
         swagger = yaml.safe_load(file)
 
     try:
-        # in case of a empty swagger file
         for path, info in swagger.items():
             openapi_schema["paths"][path] = info
     except Exception as error:
         pass
 
-    # Add Bearer token authentication to the Swagger security definitions
     if not "components" in openapi_schema:
         openapi_schema["components"] = {}
     openapi_schema["components"]["securitySchemes"] = {
@@ -164,11 +166,9 @@ def custom_openapi():
         }
     }
     openapi_schema["servers"] = [
-        {"url": os.environ.get("URL", "http://192.168.13.210:8003")},  # Replace with your desired host and port
+        {"url": os.environ.get("URL", "http://192.168.13.210:8003")},
         {"url": os.environ.get("LOCAL_URL", "http://127.0.0.1:8003")}
     ]
-
-    # Add the security requirement to each endpoint
     for path, path_info in openapi_schema["paths"].items():
         for _, method_info in path_info.items():
             method_info.setdefault("security", []).extend([
