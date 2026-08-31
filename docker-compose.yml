@@ -1,6 +1,6 @@
 services:
   insurance:
-    image: repository-docker-host.omidtech.co.ir/omidtech/financeandcredit/insurance:v1.1.0
+    image: repository-docker-host.omidtech.co.ir/omidtech/financeandcredit/insurance:v1.2.1
     build:
       context: .
     env_file: .env.default

@@ -1,7 +1,11 @@
 from functools import wraps
+from pathlib import Path
+
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi import HTTPException
+from fastapi.openapi.docs import get_swagger_ui_html
+from fastapi.staticfiles import StaticFiles
 
 import os
 from fastapi.openapi.utils import get_openapi
@@ -16,7 +20,10 @@ from models import InsuranceResponse, ActiveInsuranceResponse
 
 custom_logger = Logger().getLogger()
 
-app = FastAPI()
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+app = FastAPI(docs_url=None, redoc_url=None)
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 app.openapi_schema = None
 app.add_middleware(CORSMiddleware,
     allow_origins=['*'],
@@ -35,7 +42,19 @@ async def verify_api_key(api_key: str = Security(api_key_header)):
             status_code=403,
             detail="Invalid or missing API Key",
         )
-    
+
+
+@app.get("/docs", include_in_schema=False)
+async def swagger_ui():
+    return get_swagger_ui_html(
+        openapi_url=app.openapi_url,
+        title="Custom OpenAPI - Swagger UI",
+        swagger_js_url="/static/swagger-ui/swagger-ui-bundle.js",
+        swagger_css_url="/static/swagger-ui/swagger-ui.css",
+        swagger_favicon_url="/static/swagger-ui/favicon-32x32.png",
+    )
+
+
 @app.get(
     "/insurance/active/{national_id}/secret/{secret}",
     response_model=ActiveInsuranceResponse | dict,
@@ -82,6 +101,8 @@ async def get_insurance_data(request:Request, national_id:str, secret:str, api_k
         return result
     
     except HTTPException as e:
+        print(100*"*")
+        print(e, e.status_code)
         raise HTTPException(status_code=e.status_code, detail=e.detail) 
     except Exception as e:
         custom_logger.exception(e)
@@ -166,7 +187,7 @@ def custom_openapi():
         }
     }
     openapi_schema["servers"] = [
-        {"url": os.environ.get("URL", "http://192.168.13.210:8003")},
+        {"url": os.environ.get("URL", "http://192.168.13.232:8003")},
         {"url": os.environ.get("LOCAL_URL", "http://127.0.0.1:8003")}
     ]
     for path, path_info in openapi_schema["paths"].items():

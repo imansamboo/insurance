@@ -2,7 +2,7 @@ from pydantic import BaseModel
 from typing import Dict
 
 
-class InsuranceRecord(BaseModel):
+class InsuranceDateData(BaseModel):
     years: int
     months: int
     days: int
@@ -15,6 +15,10 @@ class ActiveInsuranceData(BaseModel):
     last_salary: int
     last_salary_date: str
 
+class RetiredInsuranceData(BaseModel):
+    insurance_record: InsuranceDateData
+    gross_amount: int
+
 
 class ActiveInsuranceResponse(BaseModel):
     error_code: str
@@ -25,4 +29,4 @@ class ActiveInsuranceResponse(BaseModel):
 class InsuranceResponse(BaseModel):
     error_code: str
     error_message: str
-    data: InsuranceRecord
+    data: RetiredInsuranceData
